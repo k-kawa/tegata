@@ -4,6 +4,10 @@ All notable changes to tegata and the providers in this repository, which share 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
+0.5.0 records how old each secret is and adds a provider type for AWS access keys. Configurations written for 0.4 work unchanged.
+
 ### Added
 
 - **Rotation age** (#7): each generation records when it was made, and `max_age` on a resource (or `defaults.max_age`) says how old it may get. `tegata status` shows each generation's age and marks it `DUE`, `ROTATE NOW` or `EXPIRED`. `tegata check --stale` exits 1 when a resource is older than its `max_age` or past its provider's expiry, and warns about those due within `defaults.warn_before` (default 14 days); `--json` prints them for notifications. It reads only metadata, so it can run in a scheduled CI job with read-only access ([Rotating on a schedule](docs/guides/rotating-secrets.md#rotating-on-a-schedule)). Generations made before this release are as old as their versions in the store.
@@ -13,6 +17,10 @@ All notable changes to tegata and the providers in this repository, which share 
 ### Changed
 
 - `tegata_plugin::Created` has a new field, `expires`. Rust providers that build it with a struct literal add `expires: None` (or `..Default::default()`).
+
+### Moving from 0.4
+
+Nothing is required for configurations. The provider protocol stays at version 1, so providers locked at 0.4 keep working. To use `aws/access_key` or the reported expiry, set the providers' `version: "^0.5"` and run `tegata init --upgrade`. Rust providers built on `tegata-plugin` add `expires` where they build `Created` (above).
 
 ## [0.4.0] - 2026-10-20
 
@@ -96,7 +104,8 @@ The first release.
 - Destinations: copies of secrets in the GitHub Actions secrets of a repository or an environment.
 - Releases are built on GitHub-hosted runners with artifact attestations, and `SHA256SUMS` is signed by the maintainer.
 
-[Unreleased]: https://github.com/k-kawa/tegata/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/k-kawa/tegata/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/k-kawa/tegata/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/k-kawa/tegata/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/k-kawa/tegata/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/k-kawa/tegata/compare/v0.2.0...v0.3.0
