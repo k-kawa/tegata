@@ -8,6 +8,11 @@
 //! - 出力：`username`（アクセスキーの ID）、`password`（SMTP のパスワード）。アクセスキーのシークレットそのものは返さない
 //! - state：`user`、`access_key_id`（消すときに使う）
 //!
+//! 型 `access_key`（managed）：IAM ユーザーのアクセスキーを作る・消す。SigV4 で AWS の API を呼ぶ側に渡すためのもの。
+//! - config：`user`（IAM ユーザー。作るのは手で）、`profile`（aws のプロファイル。省ける）
+//! - 出力：`access_key_id`、`secret_access_key`
+//! - state：`ses_smtp_credentials` と同じ（`user`、`access_key_id`）。消し方も同じ
+//!
 //! AWS の SDK で IAM の API を直接呼ぶ。鍵は SDK の決まった順番で探す（環境変数、`~/.aws` の credentials と config、
 //! `aws sso login` の結果など。Terraform の AWS の provider と同じ）。`aws` の CLI は要らない。
 //! IAM ユーザーのアクセスキーは 2 つまでなので、入れ替えは rotate → 確かめる → prune の順にする。
@@ -72,11 +77,15 @@ fn sdk_error<E: std::error::Error + Send + Sync + 'static>(
 #[async_trait::async_trait]
 impl Provider for Aws {
     fn describe(&self) -> BTreeMap<String, Kind> {
-        BTreeMap::from([("ses_smtp_credentials".to_owned(), Kind::Managed)])
+        BTreeMap::from([
+            ("access_key".to_owned(), Kind::Managed),
+            ("ses_smtp_credentials".to_owned(), Kind::Managed),
+        ])
     }
 
     async fn create(&self, req: &Request) -> anyhow::Result<Created> {
         let user = req.config_str("user")?;
+        // SES の型だけが使う
         let region = req.config["region"].as_str().unwrap_or("us-west-2");
         let res = iam(req)
             .await
@@ -91,11 +100,19 @@ impl Provider for Aws {
             .ok_or_else(|| anyhow::anyhow!("no access key returned"))?;
         let (id, secret) = (key.access_key_id(), key.secret_access_key());
         eprintln!("created an access key for {user} ({id})");
-        Ok(Created {
-            outputs: BTreeMap::from([
+        let outputs = if req.kind == "ses_smtp_credentials" {
+            BTreeMap::from([
                 ("username".to_owned(), id.to_owned()),
                 ("password".to_owned(), smtp_password(secret, region)),
-            ]),
+            ])
+        } else {
+            BTreeMap::from([
+                ("access_key_id".to_owned(), id.to_owned()),
+                ("secret_access_key".to_owned(), secret.to_owned()),
+            ])
+        };
+        Ok(Created {
+            outputs,
             state: json!({ "user": user, "access_key_id": id }),
             expires: None,
         })
