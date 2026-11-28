@@ -1,6 +1,6 @@
 [package]
 name = "tegata-provider-aws"
-description = "tegata provider for AWS: Amazon SES SMTP credentials"
+description = "tegata provider for AWS: IAM access keys and Amazon SES SMTP credentials"
 version = "0.4.0"
 edition = "2021"
 rust-version = "1.87"

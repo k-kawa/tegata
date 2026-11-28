@@ -5,7 +5,7 @@ How to replace a secret with a new value without breaking the services that use 
 | The value | Examples | Steps |
 | --- | --- | --- |
 | Checked by your own service, which can accept two values | Session keys, signing keys, webhook secrets (`random` with `previous`) | `rotate` → render → `settle` → render → `prune` |
-| Issued by another service, old and new both work until the old one is deleted | `cloudflare/api_token`, `cloudflare/turnstile_widget`, `tailscale/auth_key`, `aws/ses_smtp_credentials` | `rotate` → render → `prune` |
+| Issued by another service, old and new both work until the old one is deleted | `cloudflare/api_token`, `cloudflare/turnstile_widget`, `tailscale/auth_key`, `aws/access_key`, `aws/ses_smtp_credentials` | `rotate` → render → `prune` |
 | Only one value exists; a new one stops the old one at once | `gcp/sql_user`, `cloudflare/tunnel_token` | `rotate` (asks first) → render at once → `prune` |
 | Typed in by hand | `manual` | `set` → render → `prune` |
 
@@ -55,7 +55,7 @@ tegata rotate releases_read # a second token exists; the old one still works
 tegata prune releases_read  # delete the old token on the provider, disable the old versions
 ```
 
-Run `prune` only after every server uses the new value: services still on the old token stop working when it is deleted. For `aws/ses_smtp_credentials`, an IAM user can hold at most two access keys, so prune before you rotate again.
+Run `prune` only after every server uses the new value: services still on the old token stop working when it is deleted. For `aws/access_key` and `aws/ses_smtp_credentials`, an IAM user can hold at most two access keys, so prune before you rotate again.
 
 ## Values replaced at once: rotate, render quickly, prune
 

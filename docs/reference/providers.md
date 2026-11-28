@@ -13,6 +13,7 @@ For each type:
 | [`cloudflare`](#cloudflare) | `api_token` | managed | no | An account API token (also R2 S3 keys) | Deletes the older tokens |
 | [`cloudflare`](#cloudflare) | `tunnel_token` | managed | yes | A new secret for an existing tunnel | Deletes nothing; refuses while connectors started before the rotation are connected |
 | [`tailscale`](#tailscale) | `auth_key` | managed | no | An auth key for the tailnet | Deletes the older keys |
+| [`aws`](#aws) | `access_key` | managed | no | An IAM access key: its ID and its secret | Deletes the older access keys |
 | [`aws`](#aws) | `ses_smtp_credentials` | managed | no | An IAM access key and the SES SMTP password derived from it | Deletes the older access keys |
 | [`gcp`](#gcp) | `sql_user` | managed | yes | A Cloud SQL built-in user's password | Deletes nothing |
 | [`terraform`](#terraform) | `outputs` | data | | Values read from a Terraform output | |
@@ -197,6 +198,34 @@ providers:
 ```
 
 The provider finds AWS credentials the way the AWS SDKs and CLI do: environment variables, `~/.aws/credentials` and `~/.aws/config`, an `aws sso login` session, and so on. The `aws` CLI itself is not needed. No `credentials` entry is used.
+
+### `access_key` (managed)
+
+Creates an access key for an IAM user and returns both its ID and its secret, for a program that signs AWS API requests itself (Signature Version 4), such as one calling the Amazon SES API over HTTPS. Create the IAM user yourself, with only the permissions that program needs.
+
+```yaml
+resources:
+  ses-api:
+    provider: aws
+    type: access_key
+    config: { user: ses-sender }
+    stores:
+      main:
+        - { output: access_key_id, name: AWS_ACCESS_KEY_ID, readers: [app] }
+        - { output: secret_access_key, name: AWS_SECRET_ACCESS_KEY, readers: [app] }
+```
+
+| Config | Description |
+| --- | --- |
+| `user` | The IAM user |
+| `profile` | An AWS profile to use. Optional |
+
+| Output | Description |
+| --- | --- |
+| `access_key_id` | The access key ID |
+| `secret_access_key` | The secret access key |
+
+`prune` deletes the older access keys. An IAM user can have at most two access keys, so prune after each rotation before rotating again. The same applies when `access_key` and `ses_smtp_credentials` use the same user: their keys count together.
 
 ### `ses_smtp_credentials` (managed)
 

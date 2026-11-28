@@ -1,4 +1,4 @@
-//! SES の SMTP の認証情報を作って消す流れを、偽の IAM の API（Query の形）に向けて、作ったバイナリで確かめる
+//! アクセスキーと SES の SMTP の認証情報を作って消す流れを、偽の IAM の API（Query の形）に向けて、作ったバイナリで確かめる
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -58,47 +58,75 @@ async fn iam(
     }
 }
 
+/// 偽の IAM の API を立て、そこに向けてプロバイダーを 1 回ずつ動かす
+struct Harness {
+    fake: Arc<Fake>,
+    endpoint: String,
+}
+
+impl Harness {
+    async fn start() -> Self {
+        let fake = Arc::new(Fake::default());
+        let app = Router::new().route("/", post(iam)).with_state(fake.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Self { fake, endpoint }
+    }
+
+    async fn run(&self, req: Value) -> Value {
+        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_tegata-provider-aws"))
+            .env("AWS_ENDPOINT_URL_IAM", &self.endpoint)
+            .env("AWS_ACCESS_KEY_ID", "AKIATEST")
+            .env("AWS_SECRET_ACCESS_KEY", "test-secret")
+            .env("AWS_CONFIG_FILE", "/nonexistent")
+            .env("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
+            .env_remove("AWS_PROFILE")
+            .env_remove("AWS_REGION")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(req.to_string().as_bytes())
+            .await
+            .unwrap();
+        serde_json::from_slice::<Value>(&child.wait_with_output().await.unwrap().stdout).unwrap()
+    }
+
+    /// 消す。もうないもの（NoSuchEntity）は消えたものとする
+    async fn deletes(&self, base: &Value) {
+        for id in ["AKIAEXAMPLE", "GONE"] {
+            let mut req = base.clone();
+            req["op"] = json!("delete");
+            req["state"] = json!({ "user": "smtp-user", "access_key_id": id });
+            let res = self.run(req).await;
+            assert!(res.get("error").is_none(), "delete {id}: {res}");
+        }
+        assert_eq!(
+            *self.fake.calls.lock().unwrap(),
+            vec![
+                "CreateAccessKey ".to_owned(),
+                "DeleteAccessKey AKIAEXAMPLE".to_owned(),
+                "DeleteAccessKey GONE".to_owned()
+            ]
+        );
+    }
+}
+
 #[tokio::test]
 async fn creates_and_deletes_smtp_credentials() {
-    let fake = Arc::new(Fake::default());
-    let app = Router::new().route("/", post(iam)).with_state(fake.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-
-    let run = |req: Value| {
-        let endpoint = endpoint.clone();
-        async move {
-            let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_tegata-provider-aws"))
-                .env("AWS_ENDPOINT_URL_IAM", &endpoint)
-                .env("AWS_ACCESS_KEY_ID", "AKIATEST")
-                .env("AWS_SECRET_ACCESS_KEY", "test-secret")
-                .env("AWS_CONFIG_FILE", "/nonexistent")
-                .env("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
-                .env_remove("AWS_PROFILE")
-                .env_remove("AWS_REGION")
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(req.to_string().as_bytes())
-                .await
-                .unwrap();
-            serde_json::from_slice::<Value>(&child.wait_with_output().await.unwrap().stdout)
-                .unwrap()
-        }
-    };
+    let h = Harness::start().await;
     let base = json!({
         "protocol": 1, "type": "ses_smtp_credentials",
         "config": { "user": "smtp-user", "region": "us-west-2" },
     });
     let mut req = base.clone();
     req["op"] = json!("create");
-    let res = run(req).await;
+    let res = h.run(req).await;
     assert_eq!(res["outputs"]["username"], "AKIAEXAMPLE", "{res}");
     assert_eq!(
         res["outputs"]["password"],
@@ -114,20 +142,31 @@ async fn creates_and_deletes_smtp_credentials() {
         json!({ "user": "smtp-user", "access_key_id": "AKIAEXAMPLE" })
     );
 
-    // 消す。もうないもの（NoSuchEntity）は消えたものとする
-    for id in ["AKIAEXAMPLE", "GONE"] {
-        let mut req = base.clone();
-        req["op"] = json!("delete");
-        req["state"] = json!({ "user": "smtp-user", "access_key_id": id });
-        let res = run(req).await;
-        assert!(res.get("error").is_none(), "delete {id}: {res}");
-    }
+    h.deletes(&base).await;
+}
+
+#[tokio::test]
+async fn creates_and_deletes_an_access_key() {
+    let h = Harness::start().await;
+    let base = json!({
+        "protocol": 1, "type": "access_key",
+        "config": { "user": "smtp-user" },
+    });
+    let mut req = base.clone();
+    req["op"] = json!("create");
+    let res = h.run(req).await;
     assert_eq!(
-        *fake.calls.lock().unwrap(),
-        vec![
-            "CreateAccessKey ".to_owned(),
-            "DeleteAccessKey AKIAEXAMPLE".to_owned(),
-            "DeleteAccessKey GONE".to_owned()
-        ]
+        res["outputs"],
+        json!({
+            "access_key_id": "AKIAEXAMPLE",
+            "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        }),
+        "{res}"
     );
+    assert_eq!(
+        res["state"],
+        json!({ "user": "smtp-user", "access_key_id": "AKIAEXAMPLE" }),
+        "the secret access key is not kept in the state"
+    );
+    h.deletes(&base).await;
 }

@@ -129,6 +129,6 @@ The runner needs:
 | --- | --- |
 | The admin project | `roles/secretmanager.secretAccessor` on the admin secrets it uses |
 | Each environment's project | What `apply`, `rotate` and `prune` need: for example `roles/secretmanager.admin` |
-| AWS (for the `aws` provider) | A role it assumes with GitHub's OIDC token, allowed to manage the SES user's access keys |
+| AWS (for the `aws` provider) | A role it assumes with GitHub's OIDC token, allowed to create and delete the access keys of the IAM users it manages (`iam:CreateAccessKey`, `iam:DeleteAccessKey`) |
 
 `--yes` answers the question of an environment with `confirm: true`; the GitHub environment's reviewers take its place.
