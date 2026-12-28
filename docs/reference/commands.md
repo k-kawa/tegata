@@ -11,6 +11,7 @@ Every command of `tegata`, its options, and what it prints. The outputs below we
 | [`rotate`](#tegata-rotate) | `tegata rotate [--yes \| --dry-run] <resource>...` | yes | `create` |
 | [`settle`](#tegata-settle) | `tegata settle [--yes] <resource>...` | yes | no |
 | [`prune`](#tegata-prune) | `tegata prune [--yes] [<resource>...]` | yes | `delete` |
+| [`delete`](#tegata-delete) | `tegata delete [--yes] <secret>...` | yes | no |
 | [`set`](#tegata-set) | `tegata set [--yes] <resource>` | yes | no |
 | [`import`](#tegata-import) | `tegata import [--yes] <templates> <dir>` | yes | no |
 | [`migrate`](#tegata-migrate) | `tegata migrate` | no | no |
@@ -253,6 +254,19 @@ $ tegata prune
 SESSION_KEY: disabled version 1
 session_key: pruned generation 1
 PREVIOUS_SESSION_KEY: disabled version 1
+```
+
+## tegata delete
+
+```text
+tegata delete [--yes] <secret>...
+```
+
+Deletes secrets that are no longer in the configuration from the store. Before deleting, it checks that each named secret is not declared in the configuration, is labeled `managed-by=tegata`, and does not belong to another environment. Run `tegata prune` before removing a resource from the configuration if you also want to delete what an external provider created.
+
+```text
+$ tegata delete OLD_TOKEN
+OLD_TOKEN: deleted
 ```
 
 ## tegata set

@@ -129,6 +129,14 @@ enum Command {
         #[command(flatten)]
         yes: YesArg,
     },
+    /// Delete secrets that are no longer in the config from the store
+    #[command(after_help = command_help!("delete"))]
+    Delete {
+        #[arg(required = true)]
+        secrets: Vec<String>,
+        #[command(flatten)]
+        yes: YesArg,
+    },
     /// Fill secrets that have no value from files filled in by hand (for moving to tegata)
     #[command(after_help = command_help!("import"))]
     Import {
@@ -225,6 +233,7 @@ impl Command {
             Command::Set { .. } => command_docs!("set"),
             Command::Settle { .. } => command_docs!("settle"),
             Command::Prune { .. } => command_docs!("prune"),
+            Command::Delete { .. } => command_docs!("delete"),
             Command::Import { .. } => command_docs!("import"),
             Command::Migrate => command_docs!("migrate"),
             Command::Env { .. } => command_docs!("env"),
@@ -443,6 +452,12 @@ async fn run(cli: Cli) -> Result<(), Failed> {
             engine
                 .with_approval(yes.approval())
                 .prune(&resources)
+                .await?
+        }
+        Command::Delete { secrets, yes } => {
+            engine
+                .with_approval(yes.approval())
+                .delete(&secrets)
                 .await?
         }
         Command::Import {

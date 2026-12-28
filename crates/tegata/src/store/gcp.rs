@@ -415,4 +415,10 @@ impl Store for GcpStore {
         .await?;
         Ok(())
     }
+
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.ok(Method::DELETE, &self.secret_url(name), None)
+            .await?;
+        Ok(())
+    }
 }
