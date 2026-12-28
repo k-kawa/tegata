@@ -913,3 +913,100 @@ resources:
         "--json goes with --stale"
     );
 }
+
+#[test]
+fn deletes_removed_secrets_from_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(
+        dir.join("tegata.yaml"),
+        r#"
+stores: { main: { local: { dir: store } } }
+environments:
+  staging: { confirm: false }
+  production: { confirm: true }
+resources:
+  keep:
+    provider: random
+    stores: { main: [{ name: KEEP }] }
+  old:
+    provider: random
+    stores: { main: [{ name: OLD_SECRET }] }
+"#,
+    )
+    .unwrap();
+
+    let (ok, out) = tegata(dir, &["-e", "staging", "apply"], None);
+    assert!(ok, "{out}");
+
+    // Cannot delete a secret that is still declared in the config
+    let (ok, out) = tegata(dir, &["-e", "staging", "delete", "OLD_SECRET"], None);
+    assert!(!ok, "{out}");
+    assert!(out.contains("is still in the config"), "{out}");
+
+    // Remove `old` from the config
+    std::fs::write(
+        dir.join("tegata.yaml"),
+        r#"
+stores: { main: { local: { dir: store } } }
+environments:
+  staging: { confirm: false }
+  production: { confirm: true }
+resources:
+  keep:
+    provider: random
+    stores: { main: [{ name: KEEP }] }
+"#,
+    )
+    .unwrap();
+
+    // Cannot delete a secret belonging to another environment
+    let (ok, out) = tegata(
+        dir,
+        &["-e", "production", "delete", "--yes", "OLD_SECRET"],
+        None,
+    );
+    assert!(!ok, "{out}");
+    assert!(out.contains("belongs to environment staging"), "{out}");
+
+    // Delete succeeds in staging (confirm: false)
+    let (ok, out) = tegata(dir, &["-e", "staging", "delete", "OLD_SECRET"], None);
+    assert!(ok, "{out}");
+    assert!(out.contains("OLD_SECRET: deleted"), "{out}");
+    assert!(!dir.join("store/OLD_SECRET.json").exists());
+    assert!(dir.join("store/KEEP.json").exists());
+
+    // Deleting an already deleted / missing secret fails
+    let (ok, out) = tegata(dir, &["-e", "staging", "delete", "OLD_SECRET"], None);
+    assert!(!ok, "{out}");
+    assert!(out.contains("does not exist"), "{out}");
+
+    // In confirm: true environment without terminal, --yes is required
+    std::fs::write(
+        dir.join("store/PROD_OLD.json"),
+        r#"{"meta":{"labels":{"managed-by":"tegata","tegata-environment":"production"},"annotations":{}},"readers":[],"versions":[]}"#,
+    )
+    .unwrap();
+    let (ok, out) = tegata(dir, &["-e", "production", "delete", "PROD_OLD"], None);
+    assert!(!ok, "{out}");
+    assert!(out.contains("pass --yes"), "{out}");
+
+    let (ok, out) = tegata(
+        dir,
+        &["-e", "production", "delete", "--yes", "PROD_OLD"],
+        None,
+    );
+    assert!(ok, "{out}");
+    assert!(out.contains("PROD_OLD: deleted"), "{out}");
+    assert!(!dir.join("store/PROD_OLD.json").exists());
+
+    // Unmanaged secret cannot be deleted
+    std::fs::write(
+        dir.join("store/FOREIGN.json"),
+        r#"{"meta":{"labels":{},"annotations":{}},"readers":[],"versions":[]}"#,
+    )
+    .unwrap();
+    let (ok, out) = tegata(dir, &["-e", "staging", "delete", "FOREIGN"], None);
+    assert!(!ok, "{out}");
+    assert!(out.contains("not managed by tegata"), "{out}");
+}

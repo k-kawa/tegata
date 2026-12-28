@@ -41,6 +41,8 @@ pub trait Store: Send + Sync {
     async fn readers(&self, name: &str) -> anyhow::Result<BTreeSet<String>>;
     /// 読む権限のある相手を、これだけにする
     async fn set_readers(&self, name: &str, members: &BTreeSet<String>) -> anyhow::Result<()>;
+    /// 秘密の入れ物をストアから削除する
+    async fn delete(&self, name: &str) -> anyhow::Result<()>;
 }
 
 /// 最新の有効な版の番号

@@ -771,6 +771,39 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    /// 設定から外された秘密をストアから完全に削除する
+    pub async fn delete(&self, secrets: &[String]) -> anyhow::Result<()> {
+        anyhow::ensure!(!secrets.is_empty(), "pass at least one secret name");
+        let declared = self.declared();
+        for secret in secrets {
+            anyhow::ensure!(
+                !declared.contains(secret),
+                "{secret} is still in the config; remove it from the config first"
+            );
+            let meta = self
+                .store
+                .get(secret)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("secret {secret} does not exist"))?;
+            anyhow::ensure!(
+                meta.labels.get(MANAGED_BY).map(String::as_str) == Some("tegata"),
+                "{secret} is not managed by tegata"
+            );
+            if let Some(other) = self.other_environment(&meta) {
+                anyhow::bail!("{secret} belongs to environment {other}");
+            }
+        }
+        self.confirm_environment(&format!(
+            "delete secrets from the store: {}",
+            secrets.join(", ")
+        ))?;
+        for secret in secrets {
+            self.store.delete(secret).await?;
+            println!("{secret}: deleted");
+        }
+        Ok(())
+    }
+
     /// 前の形（雛形を手で埋めたファイル）から、値のない秘密に値を入れる。
     /// `dir` のファイルを、`templates` の同じ名前の雛形と突き合わせて値を取り出す
     pub async fn import(&self, templates: &Path, dir: &Path) -> anyhow::Result<()> {

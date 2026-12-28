@@ -97,6 +97,12 @@ async fn handle(State(f): State<Arc<Fake>>, req: Request) -> Response {
         Some((n, a)) => (n.to_owned(), a.to_owned()),
         None => (name, String::new()),
     };
+    if method == Method::DELETE && action.is_empty() && tail.is_empty() {
+        return match secrets.remove(&name) {
+            Some(_) => Json(json!({})).into_response(),
+            None => err(StatusCode::NOT_FOUND, "no secret"),
+        };
+    }
     let Some(s) = secrets.get_mut(&name) else {
         return err(StatusCode::NOT_FOUND, "no secret");
     };
@@ -285,4 +291,14 @@ resources: {}
     assert_eq!(r.missing.into_iter().collect::<Vec<_>>(), vec!["B"]);
     let out = std::fs::read_to_string(tmp.path().join("out/x.env")).unwrap();
     assert!(out.starts_with("A=v1 with ünïcode\nB=__B__\nH="));
+
+    // Delete secret
+    std::env::remove_var("TEGATA_GCP_METADATA");
+    std::env::set_var("TEGATA_GCP_ACCESS_TOKEN", "test-token");
+    let store = GcpStore::new(Some("proj".into()), Some("asia-northeast1".into()))
+        .await
+        .unwrap();
+    store.delete("A").await.unwrap();
+    assert!(store.get("A").await.unwrap().is_none());
+    assert!(store.delete("A").await.is_err());
 }

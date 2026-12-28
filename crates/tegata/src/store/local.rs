@@ -187,4 +187,11 @@ impl Store for LocalStore {
         s.readers = members.clone();
         self.save(name, &s)
     }
+
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        let _g = self.lock.lock().await;
+        self.must_load(name)?;
+        std::fs::remove_file(self.path(name))?;
+        Ok(())
+    }
 }
